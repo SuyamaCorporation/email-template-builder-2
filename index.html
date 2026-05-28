@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>メールテンプレ・ビルダー</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { background: linear-gradient(135deg, #18181b 0%, #064e3b 50%, #6ee7b7 100%); min-height: 100vh; }
+  @keyframes pop-check { 0% { transform: scale(0) rotate(-180deg); opacity: 0; } 60% { transform: scale(1.3) rotate(0deg); opacity: 1; } 100% { transform: scale(1) rotate(0deg); opacity: 1; } }
+  .checkmark { animation: pop-check 0.5s ease-out; }
+</style>
+</head>
+<body class="text-zinc-100">
+<div class="max-w-5xl mx-auto p-4 sm:p-6">
+  <header class="mb-6 text-center">
+    <h1 class="text-3xl sm:text-4xl font-bold text-emerald-300 drop-shadow">メールテンプレ・ビルダー</h1>
+    <p class="text-zinc-300 mt-2">7 種の雛形から変数差込で完成文を生成・コピー</p>
+  </header>
+
+  <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+    <div class="bg-zinc-900/80 backdrop-blur rounded-xl p-4 border border-emerald-700">
+      <h2 class="text-xl font-semibold text-emerald-300 mb-3">テンプレ選択</h2>
+      <select id="tpl" aria-label="テンプレ種別" class="w-full bg-zinc-800 border border-emerald-700 rounded px-3 py-2 mb-3 text-zinc-100">
+        <option value="thanks">お礼</option>
+        <option value="apology">お詫び</option>
+        <option value="request">依頼</option>
+        <option value="inquiry">問合せ</option>
+        <option value="resign">退職</option>
+        <option value="attend">出席</option>
+        <option value="condolence">お見舞い</option>
+      </select>
+      <div class="grid grid-cols-1 gap-2">
+        <label class="text-sm text-zinc-300">宛名（敬称含む）
+          <input id="v-to" type="text" aria-label="宛名" placeholder="例: 山田 太郎 様" class="w-full bg-zinc-800 border border-emerald-700 rounded px-3 py-2 mt-1">
+        </label>
+        <label class="text-sm text-zinc-300">自分の名前
+          <input id="v-me" type="text" aria-label="自分の名前" placeholder="例: 鈴木 一郎" class="w-full bg-zinc-800 border border-emerald-700 rounded px-3 py-2 mt-1">
+        </label>
+        <label class="text-sm text-zinc-300">件名キーワード（例: 先日の打ち合わせ）
+          <input id="v-sub" type="text" aria-label="件名キーワード" placeholder="件名・話題のキーワード" class="w-full bg-zinc-800 border border-emerald-700 rounded px-3 py-2 mt-1">
+        </label>
+      </div>
+      <div class="flex flex-wrap gap-2 mt-4">
+        <button id="apply" aria-label="テンプレを適用してプレビュー" class="bg-emerald-600 hover:bg-emerald-500 rounded px-4 py-2 font-semibold">プレビュー生成</button>
+        <button id="save" aria-label="現在のテンプレをカスタム保存" class="bg-zinc-700 hover:bg-zinc-600 rounded px-4 py-2">カスタム保存</button>
+      </div>
+      <div class="mt-4">
+        <h3 class="text-sm text-zinc-300 mb-2">カスタムテンプレ</h3>
+        <ul id="custom" class="space-y-1 text-sm"></ul>
+      </div>
+    </div>
+
+    <div class="bg-zinc-900/80 backdrop-blur rounded-xl p-4 border border-emerald-700">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-xl font-semibold text-emerald-300">完成文プレビュー</h2>
+        <button id="copy" aria-label="クリップボードにコピー" class="bg-emerald-700 hover:bg-emerald-600 rounded px-3 py-2 text-sm">コピー</button>
+      </div>
+      <div id="status" class="text-emerald-300 text-sm mb-2 h-5" aria-live="polite"></div>
+      <textarea id="preview" aria-label="完成文プレビュー" readonly class="w-full h-96 bg-zinc-950 border border-emerald-800 rounded p-3 text-zinc-100 font-mono text-sm whitespace-pre-wrap"></textarea>
+    </div>
+  </section>
+</div>
+
+<script>
+  const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+  const KEY_CUSTOM = 'email-template-builder:custom';
+  const KEY_LAST = 'email-template-builder:lastUsed';
+
+  const TEMPLATES = {
+    thanks: {
+      label: 'お礼',
+      body: `{to}
+
+いつもお世話になっております。{me}です。
+
+このたびは{subject}の件で大変お世話になり、誠にありがとうございました。
+おかげさまで無事に進めることができました。
+
+今後とも何卒よろしくお願い申し上げます。
+
+{me}`
+    },
+    apology: {
+      label: 'お詫び',
+      body: `{to}
+
+いつもお世話になっております。{me}です。
+
+このたびは{subject}に関しまして、ご迷惑をおかけしましたこと、心よりお詫び申し上げます。
+原因を確認し、再発防止に努めてまいります。
+
+何卒ご容赦のほど、よろしくお願い申し上げます。
+
+{me}`
+    },
+    request: {
+      label: '依頼',
+      body: `{to}
+
+お世話になっております。{me}です。
+
+{subject}の件につきまして、お忙しいところ恐れ入りますがご対応をお願いできますでしょうか。
+ご都合のよろしいタイミングでご返信いただけますと幸いです。
+
+何卒よろしくお願い申し上げます。
+
+{me}`
+    },
+    inquiry: {
+      label: '問合せ',
+      body: `{to}
+
+突然のご連絡失礼いたします。{me}と申します。
+
+{subject}について伺いたい点がございまして、ご連絡いたしました。
+お忙しいところ恐縮ですが、ご教示いただけますと幸いです。
+
+どうぞよろしくお願い申し上げます。
+
+{me}`
+    },
+    resign: {
+      label: '退職',
+      body: `{to}
+
+お世話になっております。{me}です。
+
+私事で大変恐縮ですが、{subject}の事情により、
+このたび退職させていただくこととなりました。
+
+在職中は格別のご指導を賜り、誠にありがとうございました。
+今後ますますのご発展を心よりお祈り申し上げます。
+
+{me}`
+    },
+    attend: {
+      label: '出席',
+      body: `{to}
+
+お世話になっております。{me}です。
+
+{subject}につきまして、ご招待ありがとうございます。
+ぜひ出席させていただきます。
+
+当日お会いできることを楽しみにしております。
+何卒よろしくお願い申し上げます。
+
+{me}`
+    },
+    condolence: {
+      label: 'お見舞い',
+      body: `{to}
+
+お世話になっております。{me}です。
+
+このたびは{subject}とのこと、心よりお見舞い申し上げます。
+何かと大変な時期かと存じますが、どうぞご無理をなさらず、
+お身体を大切になさってください。
+
+一日も早いご回復を心よりお祈り申し上げます。
+
+{me}`
+    }
+  };
+
+  let customs = load();
+  function load() { try { return JSON.parse(localStorage.getItem(KEY_CUSTOM)) ?? []; } catch { return []; } }
+  function saveC() { localStorage.setItem(KEY_CUSTOM, JSON.stringify(customs)); }
+
+  function applyTpl() {
+    const tplKey = document.getElementById('tpl').value;
+    const to = document.getElementById('v-to').value.trim() || '◯◯ 様';
+    const me = document.getElementById('v-me').value.trim() || '（自分の名前）';
+    const subject = document.getElementById('v-sub').value.trim() || '◯◯';
+    const tpl = TEMPLATES[tplKey];
+    const out = tpl.body.replaceAll('{to}', to).replaceAll('{me}', me).replaceAll('{subject}', subject);
+    document.getElementById('preview').value = out;
+    localStorage.setItem(KEY_LAST, tplKey);
+  }
+
+  function renderCustom() {
+    const ul = document.getElementById('custom');
+    ul.textContent = '';
+    if (!customs.length) {
+      const li = document.createElement('li');
+      li.className = 'text-zinc-500';
+      li.textContent = '保存済みカスタムはありません';
+      ul.appendChild(li);
+      return;
+    }
+    customs.forEach((c, i) => {
+      const li = document.createElement('li');
+      li.className = 'flex items-center gap-2 bg-zinc-800 rounded p-2';
+      const span = document.createElement('span');
+      span.className = 'flex-1 truncate text-zinc-200';
+      span.textContent = c.label;
+      const load = document.createElement('button');
+      load.textContent = '読込';
+      load.setAttribute('aria-label', `${c.label} を読み込み`);
+      load.className = 'bg-emerald-700 hover:bg-emerald-600 px-2 py-1 rounded text-xs';
+      load.addEventListener('click', () => {
+        document.getElementById('preview').value = c.body;
+      });
+      const del = document.createElement('button');
+      del.textContent = '×';
+      del.setAttribute('aria-label', `${c.label} を削除`);
+      del.className = 'text-zinc-400 hover:text-red-300 px-2';
+      del.addEventListener('click', () => { customs.splice(i, 1); saveC(); renderCustom(); });
+      li.appendChild(span); li.appendChild(load); li.appendChild(del);
+      ul.appendChild(li);
+    });
+  }
+
+  document.getElementById('apply').addEventListener('click', applyTpl);
+
+  document.getElementById('save').addEventListener('click', () => {
+    const body = document.getElementById('preview').value;
+    if (!body.trim()) return;
+    const label = prompt('カスタムテンプレ名を入力', `カスタム ${customs.length + 1}`);
+    if (!label) return;
+    customs.push({ label, body });
+    saveC(); renderCustom();
+  });
+
+  document.getElementById('copy').addEventListener('click', async () => {
+    const body = document.getElementById('preview').value;
+    if (!body) return;
+    const status = document.getElementById('status');
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(body);
+      } else {
+        const ta = document.getElementById('preview');
+        ta.select();
+        document.execCommand('copy');
+      }
+      status.textContent = '';
+      const span = document.createElement('span');
+      span.className = 'checkmark inline-block text-emerald-400 text-lg';
+      span.textContent = '✓ コピーしました';
+      status.appendChild(span);
+      setTimeout(() => { status.textContent = ''; }, 2000);
+    } catch (e) {
+      status.textContent = 'コピー失敗（手動で選択してコピーしてください）';
+    }
+  });
+
+  const last = localStorage.getItem(KEY_LAST);
+  if (last && TEMPLATES[last]) document.getElementById('tpl').value = last;
+  renderCustom();
+  applyTpl();
+</script>
+</body>
+</html>
